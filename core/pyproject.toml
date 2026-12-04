@@ -8,6 +8,7 @@ dependencies = [
   "commonwealth",
   "filebrowser",
   "ardupilot_manager",
+  "auth",
   "bag_of_holding",
   "beacon",
   "bridget",
@@ -58,6 +59,7 @@ bridges = { workspace = true }
 commonwealth = { workspace = true }
 filebrowser = { workspace = true }
 ardupilot_manager = { workspace = true }
+auth = { workspace = true }
 bag_of_holding = { workspace = true }
 beacon = { workspace = true }
 bridget = { workspace = true }
