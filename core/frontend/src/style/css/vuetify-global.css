@@ -14,13 +14,13 @@
 
 /* UGV Control backgrounds. The customization service overrides them with html-prefixed selectors. */
 .light-background {
-    background-color: #8D9C86 !important;
-    background-image: linear-gradient(160deg, #8D9C86 0%, #5D6A4F 100%) !important;
+    background-color: #B7C8AF !important;
+    background-image: linear-gradient(160deg, #B7C8AF 0%, #93A88B 100%) !important;
 }
 
 .dark-background {
-    background-color: #151815 !important;
-    background-image: linear-gradient(160deg, #151815 0%, #0B0B0B 100%) !important;
+    background-color: #7C9673 !important;
+    background-image: linear-gradient(160deg, #7C9673 0%, #627A5C 100%) !important;
 }
 
 .light-background-glass {
@@ -28,8 +28,8 @@
       It's not possible for us to get the color as variables and set a transparency on it,
       so we use the colors directly
     */
-    background-color: #8D9C8655 !important;
-    background-image: linear-gradient(160deg, #8D9C8688 0%, #5D6A4F88 100%) !important;
+    background-color: #B7C8AF55 !important;
+    background-image: linear-gradient(160deg, #B7C8AF88 0%, #93A88B88 100%) !important;
     backdrop-filter: blur(4.5px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
 }
@@ -39,8 +39,34 @@
       It's not possible for us to get the color as variables and set a transparency on it,
       so we use the colors directly
     */
-    background-color: #151A1655 !important;
-    background-image: linear-gradient(160deg, #181D1988 0%, #0F110F88 100%) !important;
+    background-color: #4D5F4955 !important;
+    background-image: linear-gradient(160deg, #5A6F55CC 0%, #4D5F49CC 100%) !important;
     backdrop-filter: blur(4.5px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
+}
+
+/*
+  Vuetify paints its dark surfaces from a fixed material palette, these rules tint them green.
+  The leading .v-application outranks the component styles, loaded later with the components,
+  without !important, so the color props of the components still win.
+*/
+.v-application .theme--dark.v-navigation-drawer,
+.v-application .theme--dark.v-toolbar.v-sheet,
+.v-application .theme--dark.v-btn.v-btn--has-bg {
+    background-color: #4D5F49;
+}
+
+.v-application .theme--dark.v-sheet,
+.v-application .theme--dark.v-card,
+.v-application .theme--dark.v-list,
+.v-application .theme--dark.v-data-table,
+.v-application .theme--dark.v-expansion-panels .v-expansion-panel,
+.v-application .theme--dark.v-tabs-items,
+.v-application .theme--dark.v-tabs > .v-tabs-bar,
+.v-application .theme--dark.v-stepper {
+    background-color: var(--v-sheet_bg-base);
+}
+
+.v-application .theme--dark.v-navigation-drawer .v-list:not(.v-select-list) {
+    background: inherit;
 }

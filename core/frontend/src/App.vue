@@ -131,7 +131,7 @@
             v-if="service_mode && i > 0 && computed_menu[i - 1].extension && !menu.extension"
             class="my-1"
           />
-          <v-list-item-group :color="menu.new_page ? undefined : 'primary'">
+          <v-list-item-group :color="menu.new_page ? undefined : 'accent'">
             <v-list-group
               v-if="menu.submenus"
               :id="`button-to-${menu.title.toLowerCase().replace(' ', '-')}`"
@@ -1036,7 +1036,7 @@ span.build_info {
 
 span.source_info {
   margin-top: 4px;
-  opacity: 0.4;
+  opacity: 0.6;
 }
 
 span.source_info a {

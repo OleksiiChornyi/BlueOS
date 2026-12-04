@@ -119,6 +119,6 @@ export default Vue.extend({
 
 <style scoped>
 .main-container {
-  background-color: var(--v-mariner_blue-base) !important;
+  background-color: var(--v-secondary-base) !important;
 }
 </style>

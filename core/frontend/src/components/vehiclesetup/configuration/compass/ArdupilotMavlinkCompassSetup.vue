@@ -477,7 +477,7 @@ export default Vue.extend({
 </script>
 <style scoped>
 .main-container {
-  background-color: #135DA3AA !important;
+  background-color: var(--v-secondary-base) !important;
 }
 
 .compass-container {

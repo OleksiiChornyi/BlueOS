@@ -35,13 +35,13 @@
 <script lang="ts">
 import Vue from 'vue'
 
-import { UGV_SAGE } from '@/style/colors/ugv'
+import { UGV_GREEN_PALE } from '@/style/colors/ugv'
 
 export default Vue.extend({
   name: 'UgvLogo',
   data() {
     return {
-      color: UGV_SAGE,
+      color: UGV_GREEN_PALE,
     }
   },
 })
