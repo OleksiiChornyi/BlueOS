@@ -153,11 +153,6 @@ customize_image() {
 }
 
 build_raspberry_image() {
-    if ! [[ "$UGV_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
-        echo "UGV_HOSTNAME '$UGV_HOSTNAME' is not valid: use lowercase letters, digits and inner dashes."
-        exit 1
-    fi
-    ssh_keys > /dev/null
     if ! compgen -G "$IMAGES_DIR/*.tar" > /dev/null; then
         echo "No docker images in $IMAGES_DIR, build them first with: $0 docker"
         exit 1
@@ -198,6 +193,13 @@ build_raspberry_image() {
     rm deploy/pimod/blueos.img
     (cd "$OUTPUT_DIR" && sha256sum "$name.img.xz" | tee "$name.img.xz.sha256")
 }
+
+# The image settings are checked first, a typo would otherwise show up after the docker images were built
+if ! [[ "$UGV_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+    echo "UGV_HOSTNAME '$UGV_HOSTNAME' is not valid: use lowercase letters, digits and inner dashes."
+    exit 1
+fi
+ssh_keys > /dev/null
 
 case "${1:-all}" in
     docker) build_docker_images ;;
