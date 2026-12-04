@@ -9,6 +9,9 @@ on:
       extensions:
         description: 'Preinstalled extensions as "identifier|name|image|tag" separated by ";". Empty keeps ZeroTier, "none" installs nothing'
         default: ''
+      ssh_keys:
+        description: 'Public ssh keys allowed to log in as pi, separated by ";". Empty keeps the password login only'
+        default: ''
       runner:
         description: Arm runners build natively, a private repository without them can use the slower ubuntu-latest
         type: choice
@@ -23,6 +26,7 @@ on:
 env:
   UGV_HOSTNAME: ${{ inputs.hostname }}
   UGV_EXTENSIONS: ${{ inputs.extensions }}
+  UGV_SSH_KEYS: ${{ inputs.ssh_keys }}
   # Releases tag their docker images with the release name, other builds with ugv-<commit>
   VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 

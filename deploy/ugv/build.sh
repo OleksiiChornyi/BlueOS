@@ -7,6 +7,7 @@
 # Optional settings:
 #   UGV_HOSTNAME    vehicle name shown as BOARD, also http://<name>.local (default: blueos)
 #   UGV_EXTENSIONS  extensions to preinstall, format in install/kraken/set_default_extensions.sh
+#   UGV_SSH_KEYS    public ssh keys allowed to log in as pi, separated by ";" or new lines
 #   VERSION         tag of the docker images (default: ugv-<commit>)
 #   DOCKER_USER     docker namespace of the images (default: owner of the origin remote)
 #   SOURCE_URL      source code link of the interface footer (default: this commit on GitHub)
@@ -70,6 +71,39 @@ print(json.dumps(settings, indent=2))
 EOF
 }
 
+# Prints the keys of UGV_SSH_KEYS one per line, a cut or misplaced key fails the build instead of the login
+ssh_keys() {
+    python3 - <<'EOF'
+import base64
+import os
+import struct
+import sys
+
+
+def key_fields(blob):
+    while blob:
+        (length,) = struct.unpack(">I", blob[:4])
+        if len(blob) < 4 + length:
+            raise ValueError("cut key")
+        yield blob[4 : 4 + length]
+        blob = blob[4 + length :]
+
+
+for line in os.environ.get("UGV_SSH_KEYS", "").replace(";", "\n").splitlines():
+    if not line.strip():
+        continue
+    fields = line.split()
+    try:
+        key = list(key_fields(base64.b64decode(fields[1], validate=True)))
+        valid = len(key) > 1 and key[0].decode() == fields[0]
+    except (IndexError, ValueError, struct.error):
+        valid = False
+    if not valid:
+        sys.exit(f"UGV_SSH_KEYS: not a public ssh key: {line.strip()[:40]}...")
+    print(" ".join(fields))
+EOF
+}
+
 customize_image() {
     local image=$1 mount_dir mapper missing=()
     mount_dir=$(mktemp -d)
@@ -77,25 +111,42 @@ customize_image() {
 
     sudo mount "${mapper}p1" "$mount_dir"
     # Raspberry Pi OS applies it on the first boot: user pi, ssh and the vehicle name
-    sed "s/^hostname = .*/hostname = \"$UGV_HOSTNAME\"/" install/boards/config.toml | sudo tee "$mount_dir/custom.toml" > /dev/null
+    sed "s/^hostname = .*/hostname = \"$UGV_HOSTNAME\"/" install/boards/config.toml \
+        | sudo tee "$mount_dir/custom.toml" > /dev/null
     # The board script still exits 0 when it misses the boot partition, only the image tells
     for line in "[pi5]" "dtoverlay=i2c3-pi5,baudrate=400000" "dtoverlay=spi1-3cs"; do
         sudo grep -qxF "$line" "$mount_dir/config.txt" || missing+=("config.txt: $line")
     done
     sudo grep -q "cgroup_enable=memory" "$mount_dir/cmdline.txt" || missing+=("cmdline.txt: cgroup_enable=memory")
+    # Only the first boot script of Raspberry Pi OS applies custom.toml: the password of pi, ssh and the hostname
+    sudo grep -q "init=/usr/lib/raspberrypi-sys-mods/firstboot" "$mount_dir/cmdline.txt" \
+        || missing+=("cmdline.txt: init=/usr/lib/raspberrypi-sys-mods/firstboot")
+    # The serial console would hold the autopilot port
+    if sudo grep -q "console=serial" "$mount_dir/cmdline.txt"; then
+        missing+=("cmdline.txt: console=serial is still there")
+    fi
     sudo umount "$mount_dir"
 
+    sudo mount "${mapper}p2" "$mount_dir"
+    # BlueOS runs host commands, as reboot or DNS changes, over ssh as pi with a key it makes on its first start
+    sudo grep -q "^pi:[^:]*:1000:1000:" "$mount_dir/etc/passwd" || missing+=("rootfs: user pi with uid 1000")
+    sudo test -x "$mount_dir/usr/sbin/sshd" || missing+=("rootfs: the ssh server")
+    if [[ -n "${UGV_SSH_KEYS:-}" ]]; then
+        sudo install -d -m 700 -o 1000 -g 1000 "$mount_dir/home/pi/.ssh"
+        ssh_keys | sudo tee -a "$mount_dir/home/pi/.ssh/authorized_keys" > /dev/null
+        sudo chown 1000:1000 "$mount_dir/home/pi/.ssh/authorized_keys"
+        sudo chmod 600 "$mount_dir/home/pi/.ssh/authorized_keys"
+    fi
     if [[ "$UGV_HOSTNAME" != blueos ]]; then
-        sudo mount "${mapper}p2" "$mount_dir"
         sudo mkdir -p "$mount_dir/root/.config/blueos/beacon"
         beacon_settings | sudo tee "$mount_dir/root/.config/blueos/beacon/settings-4.json" > /dev/null
-        sudo umount "$mount_dir"
     fi
+    sudo umount "$mount_dir"
 
     sudo kpartx -d "$image"
     rmdir "$mount_dir"
     if [[ ${#missing[@]} -ne 0 ]]; then
-        echo "The Raspberry Pi 5 configuration is missing from the boot partition:"
+        echo "The image misses parts of the Raspberry Pi 5 configuration:"
         printf '  %s\n' "${missing[@]}"
         exit 1
     fi
@@ -106,6 +157,7 @@ build_raspberry_image() {
         echo "UGV_HOSTNAME '$UGV_HOSTNAME' is not valid: use lowercase letters, digits and inner dashes."
         exit 1
     fi
+    ssh_keys > /dev/null
     if ! compgen -G "$IMAGES_DIR/*.tar" > /dev/null; then
         echo "No docker images in $IMAGES_DIR, build them first with: $0 docker"
         exit 1
