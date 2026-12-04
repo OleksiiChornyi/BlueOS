@@ -5,6 +5,7 @@ const menus = [
     title: t`Autopilot Firmware`,
     icon: 'mdi-image-filter-center-focus-strong',
     route: '/vehicle/autopilot',
+    operator: true,
     advanced: false,
     text: t`Update flight controller firmware, select the active autopilot, and start/stop ArduPilot (if using Navigator or SITL).`,
   },
@@ -12,6 +13,7 @@ const menus = [
     title: t`Autopilot Parameters`,
     icon: 'mdi-table-settings',
     route: '/vehicle/parameters',
+    operator: true,
     text: t`View and modify vehicle parameters.`,
   },
   {
@@ -67,6 +69,7 @@ const menus = [
     title: t`MAVLink Endpoints`,
     icon: 'mdi-arrow-decision',
     route: '/vehicle/endpoints',
+    operator: true,
     advanced: true,
     text: t`Manage MAVLink endpoints for internal/external systems. Use this if you need to connect additional MAVLink systems to your vehicle.`,
   },
@@ -109,6 +112,7 @@ const menus = [
     title: t`System Information`,
     icon: 'mdi-chart-pie',
     route: '/tools/system-information',
+    operator: true,
     advanced: false,
     text: t`Detailed system status information, CPU, memory, disk, and ethernet status.`,
   },
@@ -123,13 +127,15 @@ const menus = [
     title: t`Vehicle Setup`,
     icon: 'mdi-cog-outline',
     route: '/vehicle/setup',
+    operator: true,
     advanced: false,
     text: t`Vehicle and Peripherals setup. Includes sensor calibrations and Motors/Peripherals mapping.`,
   },
   {
     title: t`Video Streams`,
-    icon: 'mdi-video-vintage',
+    icon: 'mdi-camera-wireless',
     route: '/vehicle/video-manager',
+    operator: true,
     advanced: false,
     text: t`Manage your video devices and video streams.`,
   },
@@ -148,6 +154,7 @@ export interface menuItem {
   text?: string, // Option description
 
   advanced?: boolean, // The option will only be enable in pirate mode
+  operator?: boolean, // The option is part of the UGV operator menu, shown outside of service mode
   beta?: boolean, // Used on menus that are in development
   extension?: boolean, // True if is an extension
   new_page?: string, // The address will open in a new page

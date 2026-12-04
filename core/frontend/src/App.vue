@@ -70,15 +70,16 @@
         <health-tray-menu />
         <gps-tray-menu :instance="1" />
         <gps-tray-menu :instance="2" />
-        <theme-tray-menu />
+        <theme-tray-menu v-if="service_mode" />
         <system-checker-tray-menu />
         <vehicle-reboot-required-tray-menu />
         <on-board-computer-required-tray-menu />
-        <pirate-mode-tray-menu />
+        <pirate-mode-tray-menu v-if="service_mode" />
+        <language-tray-menu />
         <internet-tray-menu />
         <wifi-tray-menu />
         <ethernet-tray-menu />
-        <cloud-tray-menu v-if="is_cloud_tray_menu_visible" />
+        <cloud-tray-menu v-if="is_cloud_tray_menu_visible && service_mode" />
         <notification-tray-button />
       </v-app-bar>
     </v-card>
@@ -97,15 +98,18 @@
         @click="goHome"
       >
         <v-img
-          alt="Blue Robotics Logo"
+          v-if="custom_logo"
+          alt="Logo"
           class="shrink mr-2"
           contain
-          :src="blueos_logo"
+          :src="custom_logo"
           width="70%"
         />
+        <ugv-logo v-else />
       </v-container>
       <v-divider />
       <v-container
+        v-if="service_mode"
         elevation="0"
         class="d-flex justify-center align-center pa-0"
       >
@@ -124,7 +128,7 @@
           dense
         >
           <v-divider
-            v-if="i > 0 && computed_menu[i - 1].extension && !menu.extension"
+            v-if="service_mode && i > 0 && computed_menu[i - 1].extension && !menu.extension"
             class="my-1"
           />
           <v-list-item-group :color="menu.new_page ? undefined : 'primary'">
@@ -316,13 +320,35 @@
             </v-list-item>
           </v-list-item-group>
         </v-list>
+        <v-list
+          v-if="auth_enabled"
+          class="pa-0"
+          nav
+          dense
+        >
+          <v-list-item
+            id="button-to-log-out"
+            @click="logout"
+          >
+            <v-list-item-icon style="min-width:28px;">
+              <v-icon class="mr-0">
+                mdi-logout
+              </v-icon>
+            </v-list-item-icon>
+            <v-list-item-title>
+              {{ t`Log out` }}
+            </v-list-item-title>
+          </v-list-item>
+        </v-list>
         <v-divider />
         <v-container class="d-flex justify-center">
           <power-menu />
-          <settings-menu />
-          <report-menu />
+          <settings-menu v-if="service_mode" />
+          <report-menu v-if="service_mode" />
         </v-container>
+        <board-info />
         <span
+          v-if="service_mode"
           class="build_info"
         >
           {{ t`BlueOS Version:` }}
@@ -335,7 +361,7 @@
           </a>
         </span>
         <span
-          v-if="bootstrap_version"
+          v-if="service_mode && bootstrap_version"
           class="build_info"
         >
           Bootstrap Version: {{ bootstrap_version.split(':')[1] }}
@@ -359,16 +385,14 @@
           </v-btn>
         </span>
         <span
-          class="build_info"
+          class="build_info source_info"
         >
-          By
           <a
             target="_blank"
             rel="noopener noreferrer"
-            href="https://bluerobotics.com"
-            style="text-decoration:none;"
+            :href="source_url"
           >
-            Blue Robotics
+            {{ t`Based on BlueOS, source code (AGPL-3.0)` }}
           </a>
         </span>
       </v-container>
@@ -381,7 +405,10 @@
     <ethernet-updater />
     <mavlink-updater />
     <new-version-notificator />
-    <Wizard @start-tour="setStartTour" />
+    <Wizard
+      v-if="service_mode"
+      @start-tour="setStartTour"
+    />
     <alerter />
     <VTour
       name="welcomeTour"
@@ -399,8 +426,8 @@ import stable from 'semver-stable'
 import { t } from 'ttag'
 import Vue, { defineAsyncComponent } from 'vue'
 
-import blueos_blue from '@/assets/img/blueos-logo-blue.svg'
-import blueos_white from '@/assets/img/blueos-logo-white.svg'
+import PROJECT_NAME from '@/branding'
+import { fetchAuthStatus, logout } from '@/libs/auth'
 import consoleLogger from '@/libs/console-logger'
 import settings from '@/libs/settings'
 import customization_store from '@/store/customization'
@@ -413,7 +440,9 @@ import * as VCU from '@/utils/version_chooser'
 
 import Alerter from './components/app/Alerter.vue'
 import BackendStatusChecker from './components/app/BackendStatusChecker.vue'
+import BoardInfo from './components/app/BoardInfo.vue'
 import InternetTrayMenu from './components/app/InternetTrayMenu.vue'
+import LanguageTrayMenu from './components/app/LanguageTrayMenu.vue'
 import NewVersionNotificator from './components/app/NewVersionNotificator.vue'
 import OnBoardComputerRequiredTrayMenu from './components/app/OnBoardComputerRequiredTrayMenu.vue'
 import PiradeModeTrayMenu from './components/app/PirateModeTrayMenu.vue'
@@ -422,6 +451,7 @@ import ReportMenu from './components/app/ReportMenu.vue'
 import SettingsMenu from './components/app/SettingsMenu.vue'
 import SystemCheckerTrayMenu from './components/app/SystemCheckerTrayMenu.vue'
 import ThemeTrayMenu from './components/app/ThemeTrayMenu.vue'
+import UgvLogo from './components/app/UgvLogo.vue'
 import VehicleBanner from './components/app/VehicleBanner.vue'
 import VehicleRebootRequiredTrayMenu from './components/app/VehicleRebootRequiredTrayMenu.vue'
 import BeaconTrayMenu from './components/beacon/BeaconTrayMenu.vue'
@@ -447,7 +477,9 @@ export default Vue.extend({
 
   components: {
     'beacon-tray-menu': BeaconTrayMenu,
+    'board-info': BoardInfo,
     'internet-tray-menu': InternetTrayMenu,
+    'language-tray-menu': LanguageTrayMenu,
     'notification-tray-button': NotificationTrayButton,
     'pirate-mode-tray-menu': PiradeModeTrayMenu,
     'theme-tray-menu': ThemeTrayMenu,
@@ -464,6 +496,7 @@ export default Vue.extend({
     'backend-status-checker': BackendStatusChecker,
     Alerter,
     'vehicle-banner': VehicleBanner,
+    'ugv-logo': UgvLogo,
     'new-version-notificator': NewVersionNotificator,
     SystemCheckerTrayMenu,
     VehicleRebootRequiredTrayMenu,
@@ -483,6 +516,7 @@ export default Vue.extend({
 
     selected_widgets: settings.user_top_widgets,
     bootstrap_version: undefined as string|undefined,
+    auth_enabled: false,
     build_clicks: 0,
     start_tour: false,
   }),
@@ -545,6 +579,9 @@ export default Vue.extend({
     safe_mode(): boolean {
       return autopilot_data.is_safe
     },
+    service_mode(): boolean {
+      return settings.is_pirate_mode
+    },
     wifi_connected(): boolean {
       return wifi.current_network != null
     },
@@ -578,6 +615,12 @@ export default Vue.extend({
             disabled: this.isBehindWebProxy && !service.metadata?.works_in_relative_paths,
           }
         })
+
+      // The operator menu mixes installed extensions and the essential built-in entries, by name.
+      if (!this.service_mode) {
+        const operatorMenu = this.menus.filter((menu) => menu.operator)
+        return [...foundExtensions, ...operatorMenu].sort((a, b) => a.title.localeCompare(b.title)) as menuItem[]
+      }
 
       const filteredDefaultMenu = this.menus.filter((menu) => !menu.advanced || settings.is_pirate_mode)
 
@@ -760,11 +803,14 @@ export default Vue.extend({
     git_info_url(): string {
       return convertGitDescribeToUrl(import.meta.env.VITE_APP_GIT_DESCRIBE)
     },
+    source_url(): string {
+      return import.meta.env.VITE_SOURCE_URL ?? this.git_info_url
+    },
     build_date(): string {
       return import.meta.env.VITE_BUILD_DATE
     },
-    blueos_logo(): string {
-      return customization_store.logoUrl ?? (settings.is_dark_theme ? blueos_white : blueos_blue)
+    custom_logo(): string | null {
+      return customization_store.logoUrl
     },
     is_cloud_tray_menu_visible(): boolean {
       // Keep tray menu visible in everything except stable versions
@@ -777,14 +823,12 @@ export default Vue.extend({
     $route() {
       // In an update process the page may not be the 'Main' page, check tour when page changes
       this.checkTour()
-      // Env may not exist when running it with `bun vite`
-      const project_name = process.env.PROJECT_NAME ?? 'BlueOS'
       if (this.$route.name === this.$router.options.routes!.first()!.name) {
-        document.title = project_name
+        document.title = PROJECT_NAME
         return
       }
 
-      document.title = `${this.$route.name} - ${project_name}`
+      document.title = `${this.$route.name} - ${PROJECT_NAME}`
     },
     settings_selected_widgets() {
       this.selected_widgets = this.settings_selected_widgets
@@ -826,6 +870,7 @@ export default Vue.extend({
         // Invalid URL, ignore
       }
     })
+    this.auth_enabled = (await fetchAuthStatus())?.enabled ?? false
     this.bootstrap_version = await VCU.loadBootstrapCurrentVersion()
   },
 
@@ -916,9 +961,18 @@ export default Vue.extend({
     },
     buildDateClick(): void {
       this.build_clicks = (this.build_clicks + 1) % 5
-      if (this.build_clicks === 0) {
-        settings.is_dev_mode = true
+      if (this.build_clicks !== 0) {
+        return
       }
+      // Hidden on purpose: operators get a reduced interface, the full BlueOS is for maintenance
+      if (!settings.is_pirate_mode) {
+        settings.is_pirate_mode = true
+        return
+      }
+      settings.is_dev_mode = true
+    },
+    logout(): void {
+      logout()
     },
     bluePillClick(): void {
       this.build_clicks = 0
@@ -978,6 +1032,16 @@ span.build_info {
   font-size: 70%;
   margin-left: 30px;
   display: block;
+}
+
+span.source_info {
+  margin-top: 4px;
+  opacity: 0.4;
+}
+
+span.source_info a {
+  color: inherit;
+  text-decoration: none;
 }
 
 #current-version {
@@ -1044,38 +1108,6 @@ div.pirate-marker.v-icon {
 .v-list-group__header__append-icon {
   margin-left: 0 !important;
   min-width: 24px !important;
-}
-
-.light-background {
-  background-color: var(--v-br_blue-base) !important;
-  background-image: linear-gradient(160deg, var(--v-br_blue-base) 0%, var(--v-mariner_blue-base) 100%) !important;
-}
-
-.dark-background {
-  background-color: var(--v-mariner_blue-base) !important;
-  background-image: linear-gradient(160deg, var(--v-mariner_blue-base) 0%, var(--v-blue_whale-base) 100%) !important;
-}
-
-.light-background-glass {
-  /*
-    It's not possible for us to get the color as variables and set a transparency on it,
-    so we use the colors directly
-  */
-  background-color: #2699D055 !important;
-  background-image: linear-gradient(160deg, #2699D088 0%, #135DA388 100%) !important;
-  backdrop-filter: blur(4.5px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
-}
-
-.dark-background-glass {
-  /*
-    It's not possible for us to get the color as variables and set a transparency on it,
-    so we use the colors directly
-  */
-  background-color: #135DA355 !important;
-  background-image: linear-gradient(160deg, #135DA388 0%, #012F4688 100%) !important;
-  backdrop-filter: blur(4.5px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
 }
 
 /* Global style */

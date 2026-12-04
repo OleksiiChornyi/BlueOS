@@ -19,7 +19,7 @@ class SettingsStore extends VuexModule {
   // Variable for version control of the settings structure
   settings_version = 1
 
-  is_dark_theme: boolean = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+  is_dark_theme = true
 
   is_pirate_mode = false
 
@@ -29,7 +29,7 @@ class SettingsStore extends VuexModule {
 
   tour_version = 0
 
-  user_top_widgets = [] as string[]
+  user_top_widgets = ['CPU'] as string[]
 
   skip_untested_firmware_warning = false
 

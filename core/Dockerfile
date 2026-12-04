@@ -6,6 +6,9 @@ FROM --platform=$BUILDPLATFORM oven/bun:1.3.14-slim AS frontend-builder
 
 ARG VITE_APP_GIT_DESCRIBE
 ENV VITE_APP_GIT_DESCRIBE=${VITE_APP_GIT_DESCRIBE:-none/none-0-g00000000}
+# Repository of this build, the interface links its source code as the AGPL asks for network services
+ARG VITE_SOURCE_URL
+ENV VITE_SOURCE_URL=${VITE_SOURCE_URL:-https://github.com/bluerobotics/BlueOS}
 RUN <<-EOF
 set -e
 

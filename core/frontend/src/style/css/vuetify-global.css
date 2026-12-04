@@ -11,3 +11,36 @@
         padding: 0 8px;
     }
 }
+
+/* UGV Control backgrounds. The customization service overrides them with html-prefixed selectors. */
+.light-background {
+    background-color: #8D9C86 !important;
+    background-image: linear-gradient(160deg, #8D9C86 0%, #5D6A4F 100%) !important;
+}
+
+.dark-background {
+    background-color: #151815 !important;
+    background-image: linear-gradient(160deg, #151815 0%, #0B0B0B 100%) !important;
+}
+
+.light-background-glass {
+    /*
+      It's not possible for us to get the color as variables and set a transparency on it,
+      so we use the colors directly
+    */
+    background-color: #8D9C8655 !important;
+    background-image: linear-gradient(160deg, #8D9C8688 0%, #5D6A4F88 100%) !important;
+    backdrop-filter: blur(4.5px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+}
+
+.dark-background-glass {
+    /*
+      It's not possible for us to get the color as variables and set a transparency on it,
+      so we use the colors directly
+    */
+    background-color: #151A1655 !important;
+    background-image: linear-gradient(160deg, #181D1988 0%, #0F110F88 100%) !important;
+    backdrop-filter: blur(4.5px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+}

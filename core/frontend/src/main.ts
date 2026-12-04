@@ -5,7 +5,8 @@ import '@/style/css/animations.css'
 import './components/vue-tour/dist/vue-tour.css'
 import '@/alerts'
 
-import * as Sentry from "@sentry/vue";
+import * as Sentry from '@sentry/vue'
+import axios from 'axios'
 import Vue from 'vue'
 import VueApexCharts from 'vue-apexcharts'
 import JsonViewer from 'vue-json-viewer'
@@ -13,7 +14,9 @@ import VueTooltipDirective from 'vue-tooltip-directive'
 import VueDraggable from 'vuedraggable'
 import Vuetify from 'vuetify/lib'
 
+import { fetchAuthStatus, reloadOnExpiredSession } from '@/libs/auth'
 import consoleLogger from '@/libs/console-logger'
+import back_axios from '@/utils/api'
 
 import DefaultTooltip from './components/common/DefaultTooltip.vue'
 import VStep from './components/vue-tour/src/components/VStep.vue'
@@ -69,6 +72,17 @@ consoleLogger.initialize().catch((error) => {
 
 initI18n()
   .then(async () => {
+    const auth = await fetchAuthStatus()
+    if (auth?.enabled && !auth.authenticated) {
+      const { default: LoginView } = await import('./views/LoginView.vue')
+      new Vue({
+        vuetify,
+        render: (h) => h(LoginView, { props: { configured: auth.configured } }),
+      }).$mount('#app')
+      return
+    }
+    // Only the full interface reloads on 401, the login page would reload itself forever
+    reloadOnExpiredSession(axios, back_axios)
     const { default: App } = await import('./App.vue')
     new Vue({
       router,

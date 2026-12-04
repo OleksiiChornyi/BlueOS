@@ -6,7 +6,7 @@
       no-gutters
     >
       <v-alert
-        v-if="!has_internet"
+        v-if="!has_internet && service_mode"
         border="top"
         colored-border
         type="info"
@@ -80,9 +80,11 @@
 import { t } from 'ttag'
 import Vue from 'vue'
 
+import ugv_model from '@/assets/3d/ugv.glb'
 import SelfHealthTest from '@/components/health/SelfHealthTest.vue'
 import GenericViewer from '@/components/vehiclesetup/viewers/GenericViewer.vue'
-import VideoThumbnail from '@/components/video-manager/VideoThumbnail.vue'
+import CameraPreviews from '@/components/video-manager/CameraPreviews.vue'
+import settings from '@/libs/settings'
 import { OneMoreTime } from '@/one-more-time'
 import ethernet from '@/store/ethernet'
 import helper from '@/store/helper'
@@ -134,8 +136,8 @@ export default Vue.extend({
     apps(): AppItem[] {
       return [
         ...this.baseApps,
+        this.cameraPreviews,
         ...this.networkWidgets,
-        ...this.videoStreamWidgets,
       ]
     },
     baseApps(): AppItem[] {
@@ -156,6 +158,8 @@ export default Vue.extend({
             autorotate: false,
             cameracontrols: false,
             orientation: this.orientation,
+            modelpath: ugv_model,
+            noannotations: true,
           },
         },
         {
@@ -205,42 +209,28 @@ export default Vue.extend({
       }
       return widgets
     },
-    videoStreamWidgets(): AppItem[] {
-      return this.video_streams.reduce<AppItem[]>((widgets, stream) => {
-        const source = this.streamSource(stream)
-        if (!source) {
-          return widgets
-        }
-
-        widgets.push({
-          icon: stream.running ? 'mdi-video-check' : 'mdi-video-off',
-          title: stream.video_and_stream.name,
-          route: '/vehicle/video-manager',
-          component: VideoThumbnail,
-          size: {
-            w: 0.4,
-            h: 1.2,
-          },
-          props: {
-            source,
-            register: stream.running,
-            width: '100%',
-          },
-          style: {
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          },
-        })
-
-        return widgets
-      }, [])
+    cameraPreviews(): AppItem {
+      return {
+        icon: 'mdi-cctv',
+        title: t`Camera Previews`,
+        component: CameraPreviews,
+        size: {
+          w: 0.4,
+          h: 1.2,
+        },
+        props: {
+          streams: this.video_streams,
+        },
+      }
     },
     video_streams(): StreamStatus[] {
       return video.available_streams
     },
     has_internet(): boolean {
       return helper.has_internet !== InternetConnectionState.OFFLINE
+    },
+    service_mode(): boolean {
+      return settings.is_pirate_mode
     },
     attitudeMessage(): Orientation | undefined {
       return mavlink_store_get(mavlink, 'ATTITUDE.messageData.message') as Orientation | undefined
@@ -279,22 +269,6 @@ export default Vue.extend({
     handleResize() {
       this.windowHeight = window.innerHeight
       this.windowWidth = window.innerWidth
-    },
-    streamSource(stream: StreamStatus): string | undefined {
-      const source = stream.video_and_stream.video_source
-      if ('Local' in source) {
-        return source.Local.device_path
-      }
-      if ('Redirect' in source) {
-        return source.Redirect.source.Redirect
-      }
-      if ('Onvif' in source) {
-        return source.Onvif.source.Onvif
-      }
-      if ('Gst' in source) {
-        return source.Gst.source.Fake
-      }
-      return undefined
     },
   },
 })
