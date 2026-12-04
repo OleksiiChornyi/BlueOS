@@ -1,0 +1,103 @@
+name: UGV Control Raspberry Pi 5 image
+
+on:
+  workflow_dispatch:
+    inputs:
+      hostname:
+        description: Vehicle name, shown as BOARD and reachable as http://<name>.local
+        default: blueos
+      extensions:
+        description: 'Preinstalled extensions as "identifier|name|image|tag" separated by ";". Empty keeps ZeroTier, "none" installs nothing'
+        default: ''
+      runner:
+        description: Arm runners build natively, a private repository without them can use the slower ubuntu-latest
+        type: choice
+        default: ubuntu-24.04-arm
+        options:
+          - ubuntu-24.04-arm
+          - ubuntu-latest
+  push:
+    tags:
+      - 'ugv-v*'
+
+env:
+  UGV_HOSTNAME: ${{ inputs.hostname }}
+  UGV_EXTENSIONS: ${{ inputs.extensions }}
+  # Releases tag their docker images with the release name, other builds with ugv-<commit>
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+jobs:
+  docker-images:
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # git describe needs the tags for the version of the images
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up QEMU
+        if: runner.arch != 'ARM64'
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build docker images
+        run: deploy/ugv/build.sh docker
+
+      - name: Upload docker images
+        uses: actions/upload-artifact@v7
+        with:
+          name: ugv-docker-images
+          path: deploy/pimod/images/*.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  raspberry-image:
+    needs: docker-images
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download docker images
+        uses: actions/download-artifact@v8
+        with:
+          name: ugv-docker-images
+          path: deploy/pimod/images
+
+      - name: Install image tools
+        run: sudo apt-get update && sudo apt-get install -y kpartx
+
+      - name: Build Raspberry Pi 5 image
+        run: deploy/ugv/build.sh image
+
+      - name: Upload image
+        uses: actions/upload-artifact@v7
+        with:
+          name: UGV-Control-raspberry-pi5
+          path: deploy/ugv/out/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Attach image to the release
+        if: github.ref_type == 'tag'
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: deploy/ugv/out/*
+          file_glob: true
+          tag: ${{ github.ref }}
+          overwrite: true

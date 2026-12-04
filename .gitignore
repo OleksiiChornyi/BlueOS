@@ -18,3 +18,8 @@ core/compose/workspace/
 
 # macOS filesystem tracking
 .DS_Store
+
+# Raspberry Pi image builds of deploy/ugv/build.sh
+deploy/pimod/images/
+deploy/pimod/*.img
+deploy/ugv/out/
