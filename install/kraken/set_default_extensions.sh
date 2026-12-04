@@ -1,51 +1,53 @@
 #!/usr/bin/env bash
 
-# Extensions data fetch, use for Extensions that are synced by some online source
+# Pulls the extensions every UGV Control vehicle starts with and registers them in Kraken.
+# Entries are "identifier|name|docker image|tag" separated by ";", UGV_EXTENSIONS replaces the whole list
+# and "none" installs no extension.
 
-COCKPIT_RELEASE_URL="https://api.github.com/repos/bluerobotics/cockpit/releases/latest"
-MAJOR_TOM_RELEASE_URL="https://blueos.cloud/major_tom/install"
+set -e
 
-alias curl="curl --retry 6 --max-time 15 --retry-all-errors --retry-delay 20 --connect-timeout 60"
-
-response=$(curl -fsSL $COCKPIT_RELEASE_URL)
-
-if [[ $response =~ \"tag_name\":\ *\"([^\"]+)\" ]]; then
-  cockpit_tag_name="${BASH_REMATCH[1]}"
-  echo "Using cockpit tag: $cockpit_tag_name"
-else
-  echo "Could not find the latest release tag of Cockpit."
-  exit 1
-fi
-
-major_tom_install_data=$(curl -fsSL --connect-timeout 60 --max-time 60 --retry 5 --retry-delay 20 $MAJOR_TOM_RELEASE_URL)
-
-if [[ $major_tom_install_data =~  \"docker\":\ *\"([^\"]+)\" ]]; then
-  major_tom_docker="${BASH_REMATCH[1]}"
-else
-  echo "Could not find the latest release docker value of Major Tom."
-  exit 1
-fi
-
-if [[ $major_tom_install_data =~  \"tag\":\ *\"([^\"]+)\" ]]; then
-  major_tom_tag="${BASH_REMATCH[1]}"
-else
-  echo "Could not find the latest release tag value of Major Tom."
-  exit 1
-fi
-
-echo "Using major tom: $major_tom_docker:$major_tom_tag"
-
-# Images pulling
-
-BLUEROBOTICS_COCKPIT_EXT="bluerobotics/cockpit:$cockpit_tag_name"
-BLUEROBOTICS_MAJOR_TOM_EXT="$major_tom_docker:$major_tom_tag"
-
-docker pull $BLUEROBOTICS_COCKPIT_EXT
-echo "Skipping Major Tom image pull (${BLUEROBOTICS_MAJOR_TOM_EXT})"
-
-# Settings creation
+DEFAULT_EXTENSIONS="williangalvani.zerotier|ZeroTier|williangalvani/zerotier|v1.14.3"
 
 SETTINGS_BASE_DIR="/root/.config/blueos/kraken"
+
+pull_image() {
+  for attempt in 1 2 3 4 5; do
+    docker pull "$1" && return 0
+    echo "Pulling $1 failed (attempt $attempt), retrying in 20 seconds."
+    sleep 20
+  done
+  return 1
+}
+
+extensions=""
+IFS=';' read -ra entries <<< "${UGV_EXTENSIONS:-$DEFAULT_EXTENSIONS}"
+[[ "${UGV_EXTENSIONS}" == "none" ]] && entries=()
+for entry in "${entries[@]}"; do
+  [[ -z "$entry" ]] && continue
+  IFS='|' read -r identifier name image tag <<< "$entry"
+  if [[ -z "$identifier" || -z "$name" || -z "$image" || -z "$tag" ]]; then
+    echo "Invalid extension entry '$entry', expected identifier|name|docker image|tag"
+    exit 1
+  fi
+  echo "Installing extension $name: $image:$tag"
+  pull_image "$image:$tag"
+  # The image declares the container configuration it needs, the same the extensions store would use
+  permissions=$(docker inspect --format '{{ json (index .Config.Labels "permissions") }}' "$image:$tag")
+  if [[ "$permissions" == '""' || "$permissions" == "null" ]]; then
+    permissions='"{}"'
+  fi
+  [[ -n "$extensions" ]] && extensions+=","
+  extensions+="
+    {
+      \"docker\": \"$image\",
+      \"enabled\": true,
+      \"identifier\": \"$identifier\",
+      \"name\": \"$name\",
+      \"permissions\": $permissions,
+      \"tag\": \"$tag\",
+      \"user_permissions\": \"\"
+    }"
+done
 
 mkdir -p "${SETTINGS_BASE_DIR}"
 
@@ -60,16 +62,7 @@ fi
 cat > "${SETTINGS_BASE_DIR}/settings-2.json" <<EOF
 {
   "VERSION": 2,
-  "extensions": [
-    {
-      "docker": "bluerobotics/cockpit",
-      "enabled": true,
-      "identifier": "bluerobotics.cockpit",
-      "name": "Cockpit",
-      "permissions": "{\"ExposedPorts\":{\"8000/tcp\":{}},\"HostConfig\":{\"PortBindings\":{\"8000/tcp\":[{\"HostPort\":\"\"}]}}}",
-      "tag": "$cockpit_tag_name",
-      "user_permissions": ""
-    }
+  "extensions": [${extensions}
   ],
   "manifests": []
 }
