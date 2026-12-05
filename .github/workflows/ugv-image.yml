@@ -12,6 +12,9 @@ on:
       ssh_keys:
         description: 'Public ssh keys allowed to log in as pi, separated by ";". Empty keeps the password login only'
         default: ''
+      hotspot_ssid:
+        description: 'Name of the vehicle Wi-Fi access point, its password is the UGV_HOTSPOT_PASSWORD secret. Empty keeps "BlueOS (<id>)"'
+        default: ''
       runner:
         description: Arm runners build natively, a private repository without them can use the slower ubuntu-latest
         type: choice
@@ -27,6 +30,7 @@ env:
   UGV_HOSTNAME: ${{ inputs.hostname }}
   UGV_EXTENSIONS: ${{ inputs.extensions }}
   UGV_SSH_KEYS: ${{ inputs.ssh_keys }}
+  UGV_HOTSPOT_SSID: ${{ inputs.hotspot_ssid }}
   # Releases tag their docker images with the release name, other builds with ugv-<commit>
   VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
@@ -55,6 +59,9 @@ jobs:
 
       - name: Build docker images
         run: deploy/ugv/build.sh docker
+        env:
+          # A secret, not an input: inputs show up in the logs. Given here too, a bad one fails before the long build
+          UGV_HOTSPOT_PASSWORD: ${{ secrets.UGV_HOTSPOT_PASSWORD }}
 
       - name: Upload docker images
         uses: actions/upload-artifact@v7
@@ -86,6 +93,8 @@ jobs:
 
       - name: Build Raspberry Pi 5 image
         run: deploy/ugv/build.sh image
+        env:
+          UGV_HOTSPOT_PASSWORD: ${{ secrets.UGV_HOTSPOT_PASSWORD }}
 
       - name: Upload image
         uses: actions/upload-artifact@v7

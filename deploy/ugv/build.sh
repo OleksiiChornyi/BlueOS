@@ -5,12 +5,14 @@
 #   build.sh image   turns them into deploy/ugv/out/<name>.img.xz, ready to flash
 #   build.sh         does both
 # Optional settings:
-#   UGV_HOSTNAME    vehicle name shown as BOARD, also http://<name>.local (default: blueos)
-#   UGV_EXTENSIONS  extensions to preinstall, format in install/kraken/set_default_extensions.sh
-#   UGV_SSH_KEYS    public ssh keys allowed to log in as pi, separated by ";" or new lines
-#   VERSION         tag of the docker images (default: ugv-<commit>)
-#   DOCKER_USER     docker namespace of the images (default: owner of the origin remote)
-#   SOURCE_URL      source code link of the interface footer (default: this commit on GitHub)
+#   UGV_HOSTNAME          vehicle name shown as BOARD, also http://<name>.local (default: blueos)
+#   UGV_EXTENSIONS        extensions to preinstall, format in install/kraken/set_default_extensions.sh
+#   UGV_SSH_KEYS          public ssh keys allowed to log in as pi, separated by ";" or new lines
+#   UGV_HOTSPOT_SSID      name of the vehicle Wi-Fi access point (default: BlueOS (<id>))
+#   UGV_HOTSPOT_PASSWORD  its password, 8 to 63 ASCII characters (default: the public blueosap)
+#   VERSION               tag of the docker images (default: ugv-<commit>)
+#   DOCKER_USER           docker namespace of the images (default: owner of the origin remote)
+#   SOURCE_URL            source code link of the interface footer (default: this commit on GitHub)
 
 set -euo pipefail
 
@@ -104,6 +106,32 @@ for line in os.environ.get("UGV_SSH_KEYS", "").replace(";", "\n").splitlines():
 EOF
 }
 
+# Prints the Wi-Fi service settings with the hotspot of the image. create_ap refuses a name or password that WPA2
+# does not allow and the vehicle would start without hotspot, so they fail the build instead
+hotspot_settings() {
+    python3 - <<'EOF'
+import json
+import os
+import sys
+
+ssid = os.environ.get("UGV_HOTSPOT_SSID", "")
+password = os.environ.get("UGV_HOTSPOT_PASSWORD", "")
+if ssid and (len(ssid.encode()) > 32 or not ssid.isprintable()):
+    sys.exit(f"UGV_HOTSPOT_SSID {ssid!r} is not valid: use up to 32 bytes of printable characters.")
+if password and not (8 <= len(password) <= 63 and all(" " <= char <= "~" for char in password)):
+    sys.exit("UGV_HOTSPOT_PASSWORD is not valid: use 8 to 63 printable ASCII characters.")
+# Empty values keep the defaults of the service, BlueOS (<id>) and blueosap
+settings = {
+    "VERSION": 1,
+    "hotspot_enabled": None,
+    "hotspot_ssid": ssid or None,
+    "hotspot_password": password or None,
+    "smart_hotspot_enabled": None,
+}
+print(json.dumps(settings, indent=4))
+EOF
+}
+
 customize_image() {
     local image=$1 mount_dir mapper missing=()
     mount_dir=$(mktemp -d)
@@ -140,6 +168,13 @@ customize_image() {
     if [[ "$UGV_HOSTNAME" != blueos ]]; then
         sudo mkdir -p "$mount_dir/root/.config/blueos/beacon"
         beacon_settings | sudo tee "$mount_dir/root/.config/blueos/beacon/settings-4.json" > /dev/null
+    fi
+    if [[ -n "${UGV_HOTSPOT_SSID:-}${UGV_HOTSPOT_PASSWORD:-}" ]]; then
+        sudo mkdir -p "$mount_dir/root/.config/blueos/wifi-manager"
+        hotspot_settings | sudo tee "$mount_dir/root/.config/blueos/wifi-manager/settings-1.json" > /dev/null
+    fi
+    if [[ -z "${UGV_HOTSPOT_PASSWORD:-}" ]]; then
+        echo "${GITHUB_ACTIONS:+::warning::}No UGV_HOTSPOT_PASSWORD, the hotspot keeps the public blueosap password"
     fi
     sudo umount "$mount_dir"
 
@@ -200,6 +235,7 @@ if ! [[ "$UGV_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
     exit 1
 fi
 ssh_keys > /dev/null
+hotspot_settings > /dev/null
 
 case "${1:-all}" in
     docker) build_docker_images ;;
