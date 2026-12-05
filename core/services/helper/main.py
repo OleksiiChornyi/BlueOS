@@ -28,13 +28,7 @@ from commonwealth.utils.apis import (
     use_local_docs_assets,
 )
 from commonwealth.utils.decorators import temporary_cache
-from commonwealth.utils.general import (
-    CpuType,
-    blueos_version,
-    get_cpu_type,
-    local_hardware_identifier,
-    local_unique_identifier,
-)
+from commonwealth.utils.general import CpuType, get_cpu_type
 from commonwealth.utils.logs import InterceptHandler, init_logger
 from commonwealth.utils.sentry_config import init_sentry_async
 from fastapi import FastAPI, HTTPException
@@ -62,6 +56,8 @@ except Exception as logger_e:
 logger.info("Starting Helper")
 
 
+# UGV Control reports nothing about the vehicle: the BlueOS entry sent its unique and hardware identifiers with the
+# version to telemetry.blueos.cloud on every check, every 20 seconds while the interface is open
 class Website(Enum):
     ArduPilot = {
         "hostname": "firmware.ardupilot.org",
@@ -72,14 +68,6 @@ class Website(Enum):
         "hostname": "amazon.com",
         "path": "/",
         "port": 80,
-    }
-    BlueOS = {
-        "hostname": "telemetry.blueos.cloud",
-        "path": "/ping/?"
-        + f"&blueos_id={local_unique_identifier()}"
-        + f"&hardware_id={local_hardware_identifier()}"
-        + f"&version={blueos_version()}",
-        "port": 443,
     }
     Cloudflare = {
         "hostname": "1.1.1.1",
