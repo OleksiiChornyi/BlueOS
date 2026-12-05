@@ -1,7 +1,7 @@
-// UGV Control palette: muted greens, page backgrounds and surfaces live in vuetify-global.css
-export const UGV_GREEN = '#70955F'
-export const UGV_GREEN_LIGHT = '#A0C28E'
-export const UGV_GREEN_PALE = '#B8CFAA'
-export const UGV_GREEN_DEEP = '#2E3D2C'
-export const UGV_SURFACE = '#354332'
+// UGV Control palette: pine greens, page backgrounds and surfaces live in vuetify-global.css
+export const UGV_GREEN = '#54926A'
+export const UGV_GREEN_LIGHT = '#89BD9B'
+export const UGV_GREEN_PALE = '#ACD2B9'
+export const UGV_GREEN_DEEP = '#18251E'
+export const UGV_SURFACE = '#1D2B23'
 export const UGV_RUST = '#6C3612'

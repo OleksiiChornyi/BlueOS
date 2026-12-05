@@ -46,12 +46,12 @@ uniform float uniform_time;
 #define ASPECT uniform_resolution.x / uniform_resolution.y
 
 /** BG Colors */
-#define TOP_COLOR vec3(0.49, 0.59, 0.45)
-#define MID_COLOR vec3(0.44, 0.58, 0.37)
-#define BOTTOM_COLOR vec3(0.3, 0.37, 0.29)
+#define TOP_COLOR vec3(0.24, 0.34, 0.28)
+#define MID_COLOR vec3(0.2, 0.36, 0.27)
+#define BOTTOM_COLOR vec3(0.18, 0.26, 0.22)
 
 /** Bubble Colors Overlay */
-#define BUBBLE_COLOR vec3(0.24, 0.3, 0.2)
+#define BUBBLE_COLOR vec3(0.2, 0.3, 0.24)
 #define BUBBLE_BORDER_DARKEN vec3(0.001)
 
 /** Logo Color */

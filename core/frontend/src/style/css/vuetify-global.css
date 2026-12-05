@@ -14,13 +14,13 @@
 
 /* UGV Control backgrounds. The customization service overrides them with html-prefixed selectors. */
 .light-background {
-    background-color: #B7C8AF !important;
-    background-image: linear-gradient(160deg, #B7C8AF 0%, #93A88B 100%) !important;
+    background-color: #B5C9BE !important;
+    background-image: linear-gradient(160deg, #B5C9BE 0%, #92AF9F 100%) !important;
 }
 
 .dark-background {
-    background-color: #7C9673 !important;
-    background-image: linear-gradient(160deg, #7C9673 0%, #627A5C 100%) !important;
+    background-color: #3D5748 !important;
+    background-image: linear-gradient(160deg, #3D5748 0%, #2D4337 100%) !important;
 }
 
 .light-background-glass {
@@ -28,8 +28,8 @@
       It's not possible for us to get the color as variables and set a transparency on it,
       so we use the colors directly
     */
-    background-color: #B7C8AF55 !important;
-    background-image: linear-gradient(160deg, #B7C8AF88 0%, #93A88B88 100%) !important;
+    background-color: #B5C9BE55 !important;
+    background-image: linear-gradient(160deg, #B5C9BE88 0%, #92AF9F88 100%) !important;
     backdrop-filter: blur(4.5px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
 }
@@ -39,8 +39,8 @@
       It's not possible for us to get the color as variables and set a transparency on it,
       so we use the colors directly
     */
-    background-color: #4D5F4955 !important;
-    background-image: linear-gradient(160deg, #5A6F55CC 0%, #4D5F49CC 100%) !important;
+    background-color: #28392F55 !important;
+    background-image: linear-gradient(160deg, #2E4237CC 0%, #28392FCC 100%) !important;
     backdrop-filter: blur(4.5px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
 }
@@ -53,7 +53,7 @@
 .v-application .theme--dark.v-navigation-drawer,
 .v-application .theme--dark.v-toolbar.v-sheet,
 .v-application .theme--dark.v-btn.v-btn--has-bg {
-    background-color: #4D5F49;
+    background-color: #28392F;
 }
 
 .v-application .theme--dark.v-sheet,
