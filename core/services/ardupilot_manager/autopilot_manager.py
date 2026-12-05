@@ -61,6 +61,8 @@ class AutoPilotManager(metaclass=Singleton):
             self._settings_manager.settings.user_firmware_folder,
         )
 
+        # UGV Control sends MAVLink only where the operator points it, these two would take commands from addresses
+        # nobody chose. The firewall of the image keeps the server ports closed to the outside anyway
         self.autopilot_default_endpoints = [
             Endpoint(
                 name="GCS Server Link",
@@ -69,7 +71,7 @@ class AutoPilotManager(metaclass=Singleton):
                 place="0.0.0.0",
                 argument=14550,
                 persistent=True,
-                enabled=True,
+                enabled=False,
             ),
             Endpoint(
                 name="GCS Client Link",
@@ -78,7 +80,7 @@ class AutoPilotManager(metaclass=Singleton):
                 place="192.168.2.1",
                 argument=14550,
                 persistent=True,
-                enabled=True,
+                enabled=False,
             ),
             Endpoint(
                 name="MAVLink2RestServer",
