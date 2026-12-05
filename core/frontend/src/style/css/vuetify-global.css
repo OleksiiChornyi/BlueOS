@@ -70,3 +70,8 @@
 .v-application .theme--dark.v-navigation-drawer .v-list:not(.v-select-list) {
     background: inherit;
 }
+
+/* The default active band leaves the accent text of the menu under a 4.5:1 contrast, hover and focus keep theirs */
+.v-application .theme--dark.v-navigation-drawer .v-list-item--active:not(:hover, :focus)::before {
+    opacity: 0.16;
+}
