@@ -4,10 +4,11 @@
 #   build.sh docker  builds the arm64 bootstrap and core images into deploy/pimod/images
 #   build.sh image   turns them into deploy/ugv/out/<name>.img.xz, ready to flash
 #   build.sh         does both
-# Optional settings:
-#   UGV_HOSTNAME          vehicle name shown as BOARD, also http://<name>.local (default: blueos)
-#   UGV_EXTENSIONS        extensions to preinstall, format in install/kraken/set_default_extensions.sh
+# Required setting, the vehicle only answers through ZeroTier:
 #   UGV_ZEROTIER_NETWORK  ZeroTier network the vehicle joins on its first boot, its 16 hexadecimal digits
+# Optional settings:
+#   UGV_HOSTNAME          vehicle name shown as BOARD (default: blueos)
+#   UGV_EXTENSIONS        extensions to preinstall with ZeroTier, format in install/kraken/set_default_extensions.sh
 #   UGV_SSH_PASSWORD      password of pi, ssh only answers through ZeroTier (default: random)
 #   UGV_SSH_KEYS          public ssh keys allowed to log in as pi, separated by ";" or new lines
 #   UGV_OPERATOR_USER     login of the web interface (default: operator)
@@ -273,11 +274,9 @@ customize_image() {
     # Made at build, so no visitor of the web interface gets to create the operator account first
     sudo install -d -m 700 "$mount_dir/root/.config/blueos/auth"
     auth_settings | sudo tee "$mount_dir/root/.config/blueos/auth/settings-1.json" > /dev/null
-    if [[ -n "$UGV_ZEROTIER_NETWORK" ]]; then
-        # The ZeroTier extension joins the networks of networks.d when it starts, as zerotier-cli join would
-        sudo install -d "$mount_dir/usr/blueos/extensions/zerotier/networks.d"
-        sudo touch "$mount_dir/usr/blueos/extensions/zerotier/networks.d/$UGV_ZEROTIER_NETWORK.conf"
-    fi
+    # The ZeroTier extension joins the networks of networks.d when it starts, as zerotier-cli join would
+    sudo install -d "$mount_dir/usr/blueos/extensions/zerotier/networks.d"
+    sudo touch "$mount_dir/usr/blueos/extensions/zerotier/networks.d/$UGV_ZEROTIER_NETWORK.conf"
     sudo install -D -m 755 deploy/ugv/firewall/ugv-firewall "$mount_dir/usr/local/sbin/ugv-firewall"
     sudo install -D -m 644 deploy/ugv/firewall/ugv-firewall.service \
         "$mount_dir/etc/systemd/system/ugv-firewall.service"
@@ -366,16 +365,19 @@ if ! [[ "$UGV_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
     echo "UGV_HOSTNAME '$UGV_HOSTNAME' is not valid: use lowercase letters, digits and inner dashes."
     exit 1
 fi
-if [[ -n "$UGV_ZEROTIER_NETWORK" ]]; then
-    if ! [[ "$UGV_ZEROTIER_NETWORK" =~ ^[0-9a-f]{16}$ ]]; then
-        echo "UGV_ZEROTIER_NETWORK '$UGV_ZEROTIER_NETWORK' is not valid: use the 16 hex digits of the network ID."
-        exit 1
-    fi
-    # The networks.d prepared in the image is the folder of this extension, another one may keep it elsewhere
-    if [[ -n "${UGV_EXTENSIONS:-}" && "$UGV_EXTENSIONS" != *"|williangalvani/zerotier|"* ]]; then
-        echo "UGV_ZEROTIER_NETWORK needs the ZeroTier extension of williangalvani/zerotier in UGV_EXTENSIONS."
-        exit 1
-    fi
+# The firewall only lets ZeroTier in, an image without its network could only be reached with a keyboard
+if [[ -z "$UGV_ZEROTIER_NETWORK" ]]; then
+    echo "UGV_ZEROTIER_NETWORK is missing: the vehicle only answers through ZeroTier, give the ID of its network."
+    exit 1
+fi
+if ! [[ "$UGV_ZEROTIER_NETWORK" =~ ^[0-9a-f]{16}$ ]]; then
+    echo "UGV_ZEROTIER_NETWORK '$UGV_ZEROTIER_NETWORK' is not valid: use the 16 hex digits of the network ID."
+    exit 1
+fi
+# The networks.d prepared in the image is the folder of this extension, another one may keep it elsewhere
+if [[ -n "${UGV_EXTENSIONS:-}" && "$UGV_EXTENSIONS" != *"|williangalvani/zerotier|"* ]]; then
+    echo "UGV_ZEROTIER_NETWORK needs the ZeroTier extension of williangalvani/zerotier in UGV_EXTENSIONS."
+    exit 1
 fi
 if ! [[ "$UGV_OPERATOR_USER" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
     echo "UGV_OPERATOR_USER '$UGV_OPERATOR_USER' is not valid: use up to 64 letters, digits, dots, dashes, underscores."

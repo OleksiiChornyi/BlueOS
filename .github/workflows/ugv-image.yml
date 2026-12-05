@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       hostname:
-        description: Vehicle name, shown as BOARD and reachable as http://<name>.local
+        description: Vehicle name, shown as BOARD
         default: blueos
       extensions:
-        description: 'Preinstalled extensions as "identifier|name|image|tag" separated by ";". Empty keeps ZeroTier, "none" installs nothing'
+        description: 'Preinstalled extensions as "identifier|name|image|tag" separated by ";", ZeroTier among them. Empty installs ZeroTier'
         default: ''
       zerotier_network:
-        description: ZeroTier network ID the vehicle joins on its first boot, ssh only answers through it
+        description: ZeroTier network ID the vehicle joins on its first boot, the only way to reach it
         default: ''
       ssh_keys:
         description: 'Public ssh keys of pi, separated by ";". The random passwords are printed encrypted for them'

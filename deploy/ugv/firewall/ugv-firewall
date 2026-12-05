@@ -1,21 +1,22 @@
 #!/bin/sh
 
 # UGV Control firewall, started before the network, see deploy/ugv/README.md.
-# New connections only reach the web interface, which asks for the operator login, and ssh and RTSP through ZeroTier.
-# The connections the vehicle opens itself, as the MAVLink and video it sends to the addresses set in the web
-# interface, keep getting their replies.
+# New connections only come in through ZeroTier: to the web interface, which asks for the operator login, ssh and RTSP.
+# The vehicle sends its data, as the MAVLink and video set in the web interface, only into ZeroTier too. Elsewhere only
+# what keeps it online leaves: addresses, names, time, the packets of ZeroTier itself and TCP, for updates.
 
 set -eu
 
 # IPv4 first: BlueOS turns IPv6 off, so an ip6tables failure leaves the rules that matter in place
 for iptables in iptables ip6tables; do
     if [ "$iptables" = iptables ]; then icmp=icmp; else icmp=ipv6-icmp; fi
-    for chain in UGV-INPUT UGV-FORWARD; do
+    for chain in UGV-INPUT UGV-OUTPUT UGV-FORWARD; do
         $iptables -w -N $chain 2> /dev/null || $iptables -w -F $chain
     done
     # Docker makes DOCKER-USER only when it is missing, and checks it before its own rules for published ports
     $iptables -w -N DOCKER-USER 2> /dev/null || true
     $iptables -w -C INPUT -j UGV-INPUT 2> /dev/null || $iptables -w -I INPUT -j UGV-INPUT
+    $iptables -w -C OUTPUT -j UGV-OUTPUT 2> /dev/null || $iptables -w -I OUTPUT -j UGV-OUTPUT
     $iptables -w -C DOCKER-USER -j UGV-FORWARD 2> /dev/null || $iptables -w -I DOCKER-USER -j UGV-FORWARD
 
     $iptables -w -A UGV-INPUT -i lo -j ACCEPT
@@ -29,19 +30,37 @@ for iptables in iptables ip6tables; do
     $iptables -w -A UGV-INPUT -p udp --dport 67 -j ACCEPT
     $iptables -w -A UGV-INPUT -i uap0 -p udp --dport 53 -j ACCEPT
     $iptables -w -A UGV-INPUT -i uap0 -p tcp --dport 53 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i uap0 -p udp --dport 5353 -j ACCEPT
     $iptables -w -A UGV-INPUT -i uap0 -p tcp --dport 5353 -j ACCEPT
-    # .local names
-    $iptables -w -A UGV-INPUT -p udp --dport 5353 -j ACCEPT
     $iptables -w -A UGV-INPUT -p udp --dport 9993 -j ACCEPT
-    # The web interface asks for the operator login
-    $iptables -w -A UGV-INPUT -p tcp --dport 80 -j ACCEPT
-    # Only devices admitted to the ZeroTier network, ssh still asks for the password of pi
+    # Only devices admitted to the ZeroTier network: the web interface still asks for the operator login, ssh for the
+    # password of pi. 5353 answers the .local names there
+    $iptables -w -A UGV-INPUT -i zt+ -p tcp --dport 80 -j ACCEPT
     $iptables -w -A UGV-INPUT -i zt+ -p tcp --dport 22 -j ACCEPT
     $iptables -w -A UGV-INPUT -i zt+ -p tcp --dport 8554 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i zt+ -p udp --dport 5353 -j ACCEPT
     $iptables -w -A UGV-INPUT -j DROP
 
-    # Ports docker publishes for extensions stay closed to the outside, the connections the extensions open do not
+    # RETURN lets a packet go: from OUTPUT on to its ACCEPT policy, from UGV-FORWARD on to the rules of Docker.
+    # A stream set to an address outside ZeroTier, or to a ZeroTier one while ZeroTier is down and the default route
+    # takes it, is dropped here instead of leaving unencrypted
+    $iptables -w -A UGV-OUTPUT -o lo -j RETURN
+    $iptables -w -A UGV-OUTPUT -o zt+ -j RETURN
+    $iptables -w -A UGV-OUTPUT -o docker0 -j RETURN
+    $iptables -w -A UGV-OUTPUT -o br-+ -j RETURN
+    $iptables -w -A UGV-OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+    # Updates, extensions and IP cameras on the local network
+    $iptables -w -A UGV-OUTPUT -p tcp -j RETURN
+    $iptables -w -A UGV-OUTPUT -p $icmp -j RETURN
+    $iptables -w -A UGV-OUTPUT -p udp -m multiport --dports 53,67,123,9993 -j RETURN
+    $iptables -w -A UGV-OUTPUT -p udp -m multiport --sports 67,9993 -j RETURN
+    $iptables -w -A UGV-OUTPUT -j DROP
+
+    # Ports docker publishes for extensions stay closed to the outside, what the extensions send goes by the rules of
+    # the vehicle's own
     $iptables -w -A UGV-FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+    $iptables -w -A UGV-FORWARD -i docker0 -j UGV-OUTPUT
+    $iptables -w -A UGV-FORWARD -i br-+ -j UGV-OUTPUT
     $iptables -w -A UGV-FORWARD -i docker0 -j RETURN
     $iptables -w -A UGV-FORWARD -i br-+ -j RETURN
     $iptables -w -A UGV-FORWARD -o docker0 -j DROP
