@@ -1,0 +1,49 @@
+#!/bin/sh
+
+# UGV Control firewall, started before the network, see deploy/ugv/README.md.
+# New connections only reach the web interface, which asks for the operator login, and ssh and RTSP through ZeroTier.
+# The connections the vehicle opens itself, as the MAVLink and video it sends to the addresses set in the web
+# interface, keep getting their replies.
+
+set -eu
+
+# IPv4 first: BlueOS turns IPv6 off, so an ip6tables failure leaves the rules that matter in place
+for iptables in iptables ip6tables; do
+    if [ "$iptables" = iptables ]; then icmp=icmp; else icmp=ipv6-icmp; fi
+    for chain in UGV-INPUT UGV-FORWARD; do
+        $iptables -w -N $chain 2> /dev/null || $iptables -w -F $chain
+    done
+    # Docker makes DOCKER-USER only when it is missing, and checks it before its own rules for published ports
+    $iptables -w -N DOCKER-USER 2> /dev/null || true
+    $iptables -w -C INPUT -j UGV-INPUT 2> /dev/null || $iptables -w -I INPUT -j UGV-INPUT
+    $iptables -w -C DOCKER-USER -j UGV-FORWARD 2> /dev/null || $iptables -w -I DOCKER-USER -j UGV-FORWARD
+
+    $iptables -w -A UGV-INPUT -i lo -j ACCEPT
+    $iptables -w -A UGV-INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    $iptables -w -A UGV-INPUT -m conntrack --ctstate INVALID -j DROP
+    # Extensions on docker networks reach the services as the core does
+    $iptables -w -A UGV-INPUT -i docker0 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i br-+ -j ACCEPT
+    $iptables -w -A UGV-INPUT -p $icmp -j ACCEPT
+    # Addresses for the hotspot and Ethernet clients, and names for the hotspot ones: create_ap answers on 53 or 5353
+    $iptables -w -A UGV-INPUT -p udp --dport 67 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i uap0 -p udp --dport 53 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i uap0 -p tcp --dport 53 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i uap0 -p tcp --dport 5353 -j ACCEPT
+    # .local names
+    $iptables -w -A UGV-INPUT -p udp --dport 5353 -j ACCEPT
+    $iptables -w -A UGV-INPUT -p udp --dport 9993 -j ACCEPT
+    # The web interface asks for the operator login
+    $iptables -w -A UGV-INPUT -p tcp --dport 80 -j ACCEPT
+    # Only devices admitted to the ZeroTier network, ssh still asks for the password of pi
+    $iptables -w -A UGV-INPUT -i zt+ -p tcp --dport 22 -j ACCEPT
+    $iptables -w -A UGV-INPUT -i zt+ -p tcp --dport 8554 -j ACCEPT
+    $iptables -w -A UGV-INPUT -j DROP
+
+    # Ports docker publishes for extensions stay closed to the outside, the connections the extensions open do not
+    $iptables -w -A UGV-FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+    $iptables -w -A UGV-FORWARD -i docker0 -j RETURN
+    $iptables -w -A UGV-FORWARD -i br-+ -j RETURN
+    $iptables -w -A UGV-FORWARD -o docker0 -j DROP
+    $iptables -w -A UGV-FORWARD -o br-+ -j DROP
+done

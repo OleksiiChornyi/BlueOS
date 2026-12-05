@@ -7,9 +7,16 @@
 # Optional settings:
 #   UGV_HOSTNAME          vehicle name shown as BOARD, also http://<name>.local (default: blueos)
 #   UGV_EXTENSIONS        extensions to preinstall, format in install/kraken/set_default_extensions.sh
+#   UGV_ZEROTIER_NETWORK  ZeroTier network the vehicle joins on its first boot, its 16 hexadecimal digits
+#   UGV_SSH_PASSWORD      password of pi, ssh only answers through ZeroTier (default: random)
 #   UGV_SSH_KEYS          public ssh keys allowed to log in as pi, separated by ";" or new lines
+#   UGV_OPERATOR_USER     login of the web interface (default: operator)
+#   UGV_OPERATOR_PASSWORD its password (default: random)
 #   UGV_HOTSPOT_SSID      name of the vehicle Wi-Fi access point (default: BlueOS (<id>))
 #   UGV_HOTSPOT_PASSWORD  its password, 8 to 63 ASCII characters (default: the public blueosap)
+#   UGV_PUBLIC_LOGS       true when others can read the build log (default: true in CI, false otherwise). The image
+#                         build prints the random passwords at its end, a public log gets them encrypted with age for
+#                         the ssh-ed25519 and ssh-rsa keys of UGV_SSH_KEYS
 #   VERSION               tag of the docker images (default: ugv-<commit>)
 #   DOCKER_USER           docker namespace of the images (default: owner of the origin remote)
 #   SOURCE_URL            source code link of the interface footer (default: this commit on GitHub)
@@ -28,6 +35,10 @@ REMOTE_ADDRESS=172.17.0.1:8000
 
 REPOSITORY=$(git remote get-url origin | sed -E 's#\.git$##; s#.*[:/]([^/]+/[^/]+)$#\1#')
 UGV_HOSTNAME=${UGV_HOSTNAME:-blueos}
+UGV_ZEROTIER_NETWORK=${UGV_ZEROTIER_NETWORK:-}
+UGV_ZEROTIER_NETWORK=${UGV_ZEROTIER_NETWORK,,}
+UGV_OPERATOR_USER=${UGV_OPERATOR_USER:-operator}
+UGV_PUBLIC_LOGS=${UGV_PUBLIC_LOGS:-${GITHUB_ACTIONS:-false}}
 VERSION=${VERSION:-ugv-$(git rev-parse HEAD | cut -c1-8)}
 DOCKER_USER=${DOCKER_USER:-$(echo "${REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')}
 SOURCE_URL=${SOURCE_URL:-https://github.com/$REPOSITORY/tree/$(git rev-parse HEAD)}
@@ -132,15 +143,98 @@ print(json.dumps(settings, indent=4))
 EOF
 }
 
+# The keys age can encrypt for, it takes neither ecdsa nor security keys
+age_recipients() {
+    ssh_keys | grep -E "^(ssh-ed25519|ssh-rsa) " || true
+}
+
+# A given password goes through custom.toml, openssl and the login form, only printable ASCII survives them all
+check_password() {
+    python3 - "$1" <<'EOF'
+import os
+import sys
+
+name = sys.argv[1]
+password = os.environ.get(name, "")
+if password and not (8 <= len(password) <= 128 and all(" " <= char <= "~" for char in password)):
+    sys.exit(f"{name} is not valid: use 8 to 128 printable ASCII characters.")
+EOF
+}
+
+# Four groups of four letters and digits, about 92 bits, without the characters easy to misread once written down
+random_password() {
+    python3 -c '
+import secrets
+
+alphabet = "23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
+print("-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(4)))'
+}
+
+# Prints the custom.toml Raspberry Pi OS applies on the first boot, with the vehicle name and the password of pi
+first_boot_config() {
+    PASSWORD_HASH=$SSH_PASSWORD_HASH python3 - "$UGV_HOSTNAME" install/boards/config.toml <<'EOF'
+import os
+import re
+import sys
+
+hostname, path = sys.argv[1:]
+with open(path, encoding="utf-8") as file:
+    config = file.read()
+# A crypt hash only has characters a TOML string takes as they are
+for key, value in (("hostname", hostname), ("password", os.environ["PASSWORD_HASH"])):
+    config, count = re.subn(rf"^{key} = .*$", lambda _: f'{key} = "{value}"', config, flags=re.MULTILINE)
+    if count != 1:
+        sys.exit(f"{path} has {count} '{key} = ' lines instead of one.")
+print(config, end="")
+EOF
+}
+
+# Prints the auth service settings with the operator account, hashed as hash_password of core/services/auth/main.py
+auth_settings() {
+    OPERATOR_PASSWORD=$OPERATOR_PASSWORD python3 - "$UGV_OPERATOR_USER" <<'EOF'
+import hashlib
+import json
+import os
+import secrets
+import sys
+
+iterations = 200_000
+salt = secrets.token_bytes(16)
+digest = hashlib.pbkdf2_hmac("sha256", os.environ["OPERATOR_PASSWORD"].encode(), salt, iterations)
+settings = {
+    "VERSION": 1,
+    "enabled": True,
+    "username": sys.argv[1],
+    "password_hash": f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}",
+    "sessions": {},
+}
+print(json.dumps(settings, indent=4))
+EOF
+}
+
+# The random passwords exist only in this output, the image keeps nothing but their hashes
+print_passwords() {
+    local name=$1
+    [[ -n "$PRINTED_PASSWORDS" ]] || return 0
+    echo
+    if [[ "$UGV_PUBLIC_LOGS" == true ]]; then
+        printf '%s' "$PRINTED_PASSWORDS" | age --armor -R <(age_recipients) > "$OUTPUT_DIR/$name.passwords.age"
+        echo "Passwords of $name, encrypted for the ssh keys of the image and saved next to it as $name.passwords.age."
+        echo "Only the private key reads them: age -d -i ~/.ssh/id_ed25519 $name.passwords.age"
+        cat "$OUTPUT_DIR/$name.passwords.age"
+    else
+        echo "Passwords of $name, write them down, the image only keeps their hashes:"
+        printf '%s' "$PRINTED_PASSWORDS"
+    fi
+}
+
 customize_image() {
     local image=$1 mount_dir mapper missing=()
     mount_dir=$(mktemp -d)
     mapper=/dev/mapper/$(sudo kpartx -avs "$image" | sed -E 's/.*(loop[0-9]+)p[0-9]+.*/\1/' | head -1)
 
     sudo mount "${mapper}p1" "$mount_dir"
-    # Raspberry Pi OS applies it on the first boot: user pi, ssh and the vehicle name
-    sed "s/^hostname = .*/hostname = \"$UGV_HOSTNAME\"/" install/boards/config.toml \
-        | sudo tee "$mount_dir/custom.toml" > /dev/null
+    first_boot_config | sudo tee "$mount_dir/custom.toml" > /dev/null
     # The board script still exits 0 when it misses the boot partition, only the image tells
     for line in "[pi5]" "dtoverlay=i2c3-pi5,baudrate=400000" "dtoverlay=spi1-3cs"; do
         sudo grep -qxF "$line" "$mount_dir/config.txt" || missing+=("config.txt: $line")
@@ -176,6 +270,22 @@ customize_image() {
     if [[ -z "${UGV_HOTSPOT_PASSWORD:-}" ]]; then
         echo "${GITHUB_ACTIONS:+::warning::}No UGV_HOTSPOT_PASSWORD, the hotspot keeps the public blueosap password"
     fi
+    # Made at build, so no visitor of the web interface gets to create the operator account first
+    sudo install -d -m 700 "$mount_dir/root/.config/blueos/auth"
+    auth_settings | sudo tee "$mount_dir/root/.config/blueos/auth/settings-1.json" > /dev/null
+    if [[ -n "$UGV_ZEROTIER_NETWORK" ]]; then
+        # The ZeroTier extension joins the networks of networks.d when it starts, as zerotier-cli join would
+        sudo install -d "$mount_dir/usr/blueos/extensions/zerotier/networks.d"
+        sudo touch "$mount_dir/usr/blueos/extensions/zerotier/networks.d/$UGV_ZEROTIER_NETWORK.conf"
+    fi
+    sudo install -D -m 755 deploy/ugv/firewall/ugv-firewall "$mount_dir/usr/local/sbin/ugv-firewall"
+    sudo install -D -m 644 deploy/ugv/firewall/ugv-firewall.service \
+        "$mount_dir/etc/systemd/system/ugv-firewall.service"
+    sudo ln -sfn /etc/systemd/system/ugv-firewall.service \
+        "$mount_dir/etc/systemd/system/multi-user.target.wants/ugv-firewall.service"
+    # The iptables links are absolute and point at the build machine from here, the binaries tell instead
+    [[ -n "$(sudo find "$mount_dir/usr/sbin" -maxdepth 1 -name "xtables-*-multi")" ]] \
+        || missing+=("rootfs: iptables for the firewall")
     sudo umount "$mount_dir"
 
     sudo kpartx -d "$image"
@@ -191,6 +301,27 @@ build_raspberry_image() {
     if ! compgen -G "$IMAGES_DIR/*.tar" > /dev/null; then
         echo "No docker images in $IMAGES_DIR, build them first with: $0 docker"
         exit 1
+    fi
+
+    # Made and hashed before the long build, so a missing tool fails early
+    SSH_PASSWORD=${UGV_SSH_PASSWORD:-$(random_password)}
+    OPERATOR_PASSWORD=${UGV_OPERATOR_PASSWORD:-$(random_password)}
+    SSH_PASSWORD_HASH=$(openssl passwd -5 -stdin <<< "$SSH_PASSWORD")
+    # Only the random ones are printed at the end, the given ones are known already
+    PRINTED_PASSWORDS=""
+    [[ -n "${UGV_SSH_PASSWORD:-}" ]] || PRINTED_PASSWORDS+="ssh through ZeroTier: pi / $SSH_PASSWORD"$'\n'
+    [[ -n "${UGV_OPERATOR_PASSWORD:-}" ]] \
+        || PRINTED_PASSWORDS+="web interface: $UGV_OPERATOR_USER / $OPERATOR_PASSWORD"$'\n'
+    if [[ "$UGV_PUBLIC_LOGS" == true && -n "$PRINTED_PASSWORDS" ]]; then
+        if ! command -v age > /dev/null; then
+            echo "age encrypts the passwords for the public log, install it first."
+            exit 1
+        fi
+        # Hidden from the rest of the log too, as the secrets of the workflow are
+        if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+            echo "::add-mask::$SSH_PASSWORD"
+            echo "::add-mask::$OPERATOR_PASSWORD"
+        fi
     fi
 
     # The image installs from this checkout, as the remote $VERSION it would download otherwise
@@ -227,6 +358,7 @@ build_raspberry_image() {
     xz -T0 -6 --stdout deploy/pimod/blueos.img > "$OUTPUT_DIR/$name.img.xz"
     rm deploy/pimod/blueos.img
     (cd "$OUTPUT_DIR" && sha256sum "$name.img.xz" | tee "$name.img.xz.sha256")
+    print_passwords "$name"
 }
 
 # The image settings are checked first, a typo would otherwise show up after the docker images were built
@@ -234,8 +366,32 @@ if ! [[ "$UGV_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
     echo "UGV_HOSTNAME '$UGV_HOSTNAME' is not valid: use lowercase letters, digits and inner dashes."
     exit 1
 fi
+if [[ -n "$UGV_ZEROTIER_NETWORK" ]]; then
+    if ! [[ "$UGV_ZEROTIER_NETWORK" =~ ^[0-9a-f]{16}$ ]]; then
+        echo "UGV_ZEROTIER_NETWORK '$UGV_ZEROTIER_NETWORK' is not valid: use the 16 hex digits of the network ID."
+        exit 1
+    fi
+    # The networks.d prepared in the image is the folder of this extension, another one may keep it elsewhere
+    if [[ -n "${UGV_EXTENSIONS:-}" && "$UGV_EXTENSIONS" != *"|williangalvani/zerotier|"* ]]; then
+        echo "UGV_ZEROTIER_NETWORK needs the ZeroTier extension of williangalvani/zerotier in UGV_EXTENSIONS."
+        exit 1
+    fi
+fi
+if ! [[ "$UGV_OPERATOR_USER" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
+    echo "UGV_OPERATOR_USER '$UGV_OPERATOR_USER' is not valid: use up to 64 letters, digits, dots, dashes, underscores."
+    exit 1
+fi
 ssh_keys > /dev/null
 hotspot_settings > /dev/null
+check_password UGV_SSH_PASSWORD
+check_password UGV_OPERATOR_PASSWORD
+# A random password leaves the build only through its log, a log others read needs a key to encrypt it for
+if [[ "$UGV_PUBLIC_LOGS" == true && -z "$(age_recipients)" ]] \
+    && [[ -z "${UGV_SSH_PASSWORD:-}" || -z "${UGV_OPERATOR_PASSWORD:-}" ]]; then
+    echo "The build log is public, it can't show the random passwords. Give UGV_SSH_KEYS an ssh-ed25519 or ssh-rsa"
+    echo "key to get them encrypted for it, or set UGV_SSH_PASSWORD and UGV_OPERATOR_PASSWORD."
+    exit 1
+fi
 
 case "${1:-all}" in
     docker) build_docker_images ;;

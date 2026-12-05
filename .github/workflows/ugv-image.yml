@@ -9,9 +9,15 @@ on:
       extensions:
         description: 'Preinstalled extensions as "identifier|name|image|tag" separated by ";". Empty keeps ZeroTier, "none" installs nothing'
         default: ''
-      ssh_keys:
-        description: 'Public ssh keys allowed to log in as pi, separated by ";". Empty keeps the password login only'
+      zerotier_network:
+        description: ZeroTier network ID the vehicle joins on its first boot, ssh only answers through it
         default: ''
+      ssh_keys:
+        description: 'Public ssh keys of pi, separated by ";". The random passwords are printed encrypted for them'
+        default: ''
+      operator_user:
+        description: Login of the web interface, its password is the UGV_OPERATOR_PASSWORD secret or a random one
+        default: operator
       hotspot_ssid:
         description: 'Name of the vehicle Wi-Fi access point, its password is the UGV_HOTSPOT_PASSWORD secret. Empty keeps "BlueOS (<id>)"'
         default: ''
@@ -29,8 +35,13 @@ on:
 env:
   UGV_HOSTNAME: ${{ inputs.hostname }}
   UGV_EXTENSIONS: ${{ inputs.extensions }}
-  UGV_SSH_KEYS: ${{ inputs.ssh_keys }}
+  # Repository variables of the same name stand in for empty inputs, and for tag builds, which have none
+  UGV_ZEROTIER_NETWORK: ${{ inputs.zerotier_network || vars.UGV_ZEROTIER_NETWORK }}
+  UGV_SSH_KEYS: ${{ inputs.ssh_keys || vars.UGV_SSH_KEYS }}
+  UGV_OPERATOR_USER: ${{ inputs.operator_user }}
   UGV_HOTSPOT_SSID: ${{ inputs.hotspot_ssid }}
+  # Anyone reads the logs of a public repository, the random passwords then only show up encrypted
+  UGV_PUBLIC_LOGS: ${{ github.event.repository.private && 'false' || 'true' }}
   # Releases tag their docker images with the release name, other builds with ugv-<commit>
   VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
@@ -60,8 +71,10 @@ jobs:
       - name: Build docker images
         run: deploy/ugv/build.sh docker
         env:
-          # A secret, not an input: inputs show up in the logs. Given here too, a bad one fails before the long build
+          # Secrets, not inputs: inputs show up in the logs. Given here too, a bad one fails before the long build
           UGV_HOTSPOT_PASSWORD: ${{ secrets.UGV_HOTSPOT_PASSWORD }}
+          UGV_SSH_PASSWORD: ${{ secrets.UGV_SSH_PASSWORD }}
+          UGV_OPERATOR_PASSWORD: ${{ secrets.UGV_OPERATOR_PASSWORD }}
 
       - name: Upload docker images
         uses: actions/upload-artifact@v7
@@ -89,12 +102,14 @@ jobs:
           path: deploy/pimod/images
 
       - name: Install image tools
-        run: sudo apt-get update && sudo apt-get install -y kpartx
+        run: sudo apt-get update && sudo apt-get install -y age kpartx
 
       - name: Build Raspberry Pi 5 image
         run: deploy/ugv/build.sh image
         env:
           UGV_HOTSPOT_PASSWORD: ${{ secrets.UGV_HOTSPOT_PASSWORD }}
+          UGV_SSH_PASSWORD: ${{ secrets.UGV_SSH_PASSWORD }}
+          UGV_OPERATOR_PASSWORD: ${{ secrets.UGV_OPERATOR_PASSWORD }}
 
       - name: Upload image
         uses: actions/upload-artifact@v7
