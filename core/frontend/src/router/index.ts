@@ -49,11 +49,6 @@ const routes: Array<RouteConfig> = [
     component: defineAsyncComponent(() => import('../views/Disk.vue')),
   },
   {
-    path: '/tools/web-terminal',
-    name: 'Terminal',
-    component: defineAsyncComponent(() => import('../views/TerminalView.vue')),
-  },
-  {
     path: '/tools/version-chooser',
     name: 'Version Chooser',
     component: defineAsyncComponent(() => import('../views/VersionChooser.vue')),

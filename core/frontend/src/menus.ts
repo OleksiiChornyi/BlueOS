@@ -117,13 +117,6 @@ const menus = [
     text: t`Detailed system status information, CPU, memory, disk, and ethernet status.`,
   },
   {
-    title: t`Terminal`,
-    icon: 'mdi-console',
-    route: '/tools/web-terminal',
-    advanced: true,
-    text: t`A web-based console. Used mainly for debugging and development.`,
-  },
-  {
     title: t`Vehicle Setup`,
     icon: 'mdi-cog-outline',
     route: '/vehicle/setup',

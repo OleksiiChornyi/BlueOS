@@ -143,7 +143,8 @@ SERVICES=(
     'pardal',250,0,0,0,"nice -19 $BLUEOS_PYTHON_BIN $SERVICES_PATH/pardal/main.py"
     'ping',0,0,0,0,"nice -19 $RUN_AS_REGULAR_USER_BEGIN $BLUEOS_PYTHON_BIN $SERVICES_PATH/ping/main.py $RUN_AS_REGULAR_USER_END"
     'user_terminal',0,0,0,0,"cat /etc/motd"
-    'ttyd',250,0,0,0,'nice -19 ttyd -p 8088 sh -c "/usr/bin/tmux attach -t user_terminal || /usr/bin/tmux new -s user_terminal"'
+    # UGV Control has no web terminal, ssh through ZeroTier replaces it
+    # [Disabled] 'ttyd',250,0,0,0,'nice -19 ttyd -p 8088 sh -c "/usr/bin/tmux attach -t user_terminal || /usr/bin/tmux new -s user_terminal"'
     # nginx asks auth before serving every protected request
     'auth',250,0,0,0,"$BLUEOS_PYTHON_BIN $SERVICES_PATH/auth/main.py"
     'nginx',250,0,0,0,"nice -18 nginx -g \"daemon off;\" -c $TOOLS_PATH/nginx/nginx.conf"
