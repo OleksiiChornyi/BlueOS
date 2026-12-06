@@ -1,6 +1,7 @@
 <template>
   <div>
-    <wifi-updater v-if="!wifi_service_disabled" />
+    <!-- Started before the commander tells the service is disabled, it would notify the errors of a stopped service -->
+    <wifi-updater v-if="disabled_services && !wifi_service_disabled" />
     <v-menu
       :close-on-content-click="false"
       nudge-left="500"
