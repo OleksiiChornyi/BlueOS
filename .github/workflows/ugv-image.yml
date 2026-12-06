@@ -18,9 +18,6 @@ on:
       operator_user:
         description: Login of the web interface, its password is the UGV_OPERATOR_PASSWORD secret or a random one
         default: operator
-      hotspot_ssid:
-        description: 'Name of the vehicle Wi-Fi access point, its password is the UGV_HOTSPOT_PASSWORD secret. Empty keeps "BlueOS (<id>)"'
-        default: ''
       runner:
         description: Arm runners build natively, a private repository without them can use the slower ubuntu-latest
         type: choice
@@ -39,7 +36,6 @@ env:
   UGV_ZEROTIER_NETWORK: ${{ inputs.zerotier_network || vars.UGV_ZEROTIER_NETWORK }}
   UGV_SSH_KEYS: ${{ inputs.ssh_keys || vars.UGV_SSH_KEYS }}
   UGV_OPERATOR_USER: ${{ inputs.operator_user }}
-  UGV_HOTSPOT_SSID: ${{ inputs.hotspot_ssid }}
   # Anyone reads the logs of a public repository, the random passwords then only show up encrypted
   UGV_PUBLIC_LOGS: ${{ github.event.repository.private && 'false' || 'true' }}
   # Releases tag their docker images with the release name, other builds with ugv-<commit>
@@ -72,7 +68,6 @@ jobs:
         run: deploy/ugv/build.sh docker
         env:
           # Secrets, not inputs: inputs show up in the logs. Given here too, a bad one fails before the long build
-          UGV_HOTSPOT_PASSWORD: ${{ secrets.UGV_HOTSPOT_PASSWORD }}
           UGV_SSH_PASSWORD: ${{ secrets.UGV_SSH_PASSWORD }}
           UGV_OPERATOR_PASSWORD: ${{ secrets.UGV_OPERATOR_PASSWORD }}
 
@@ -107,7 +102,6 @@ jobs:
       - name: Build Raspberry Pi 5 image
         run: deploy/ugv/build.sh image
         env:
-          UGV_HOTSPOT_PASSWORD: ${{ secrets.UGV_HOTSPOT_PASSWORD }}
           UGV_SSH_PASSWORD: ${{ secrets.UGV_SSH_PASSWORD }}
           UGV_OPERATOR_PASSWORD: ${{ secrets.UGV_OPERATOR_PASSWORD }}
 

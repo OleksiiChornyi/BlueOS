@@ -26,12 +26,8 @@ for iptables in iptables ip6tables; do
     $iptables -w -A UGV-INPUT -i docker0 -j ACCEPT
     $iptables -w -A UGV-INPUT -i br-+ -j ACCEPT
     $iptables -w -A UGV-INPUT -p $icmp -j ACCEPT
-    # Addresses for the hotspot and Ethernet clients, and names for the hotspot ones: create_ap answers on 53 or 5353
+    # Addresses for the devices on the Ethernet port, when BlueOS serves DHCP there. The image has no Wi-Fi
     $iptables -w -A UGV-INPUT -p udp --dport 67 -j ACCEPT
-    $iptables -w -A UGV-INPUT -i uap0 -p udp --dport 53 -j ACCEPT
-    $iptables -w -A UGV-INPUT -i uap0 -p tcp --dport 53 -j ACCEPT
-    $iptables -w -A UGV-INPUT -i uap0 -p udp --dport 5353 -j ACCEPT
-    $iptables -w -A UGV-INPUT -i uap0 -p tcp --dport 5353 -j ACCEPT
     $iptables -w -A UGV-INPUT -p udp --dport 9993 -j ACCEPT
     # Only devices admitted to the ZeroTier network: the web interface still asks for the operator login, ssh for the
     # password of pi. 5353 answers the .local names there

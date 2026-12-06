@@ -13,8 +13,6 @@
 #   UGV_SSH_KEYS          public ssh keys allowed to log in as pi, separated by ";" or new lines
 #   UGV_OPERATOR_USER     login of the web interface (default: operator)
 #   UGV_OPERATOR_PASSWORD its password (default: random)
-#   UGV_HOTSPOT_SSID      name of the vehicle Wi-Fi access point (default: BlueOS (<id>))
-#   UGV_HOTSPOT_PASSWORD  its password, 8 to 63 ASCII characters (default: the public blueosap)
 #   UGV_PUBLIC_LOGS       true when others can read the build log (default: true in CI, false otherwise). The image
 #                         build prints the random passwords at its end, a public log gets them encrypted with age for
 #                         the ssh-ed25519 and ssh-rsa keys of UGV_SSH_KEYS
@@ -118,30 +116,31 @@ for line in os.environ.get("UGV_SSH_KEYS", "").replace(";", "\n").splitlines():
 EOF
 }
 
-# Prints the Wi-Fi service settings with the hotspot of the image. create_ap refuses a name or password that WPA2
-# does not allow and the vehicle would start without hotspot, so they fail the build instead
-hotspot_settings() {
-    python3 - <<'EOF'
+# Prints the Wi-Fi service settings without hotspot. The image turns the radio and the service off, these keep a Wi-Fi
+# turned back on from bringing up the BlueOS hotspot with its public blueosap password
+wifi_settings() {
+    cat <<'EOF'
+{
+    "VERSION": 1,
+    "hotspot_enabled": false,
+    "hotspot_ssid": null,
+    "hotspot_password": null,
+    "smart_hotspot_enabled": false
+}
+EOF
+}
+
+# Prints the startup.json of the bootstrap it reads, with the Wi-Fi service of the core turned off. The interface then
+# shows Wi-Fi as disabled instead of asking a service that has no radio
+startup_without_wifi() {
+    python3 -c '
 import json
-import os
 import sys
 
-ssid = os.environ.get("UGV_HOTSPOT_SSID", "")
-password = os.environ.get("UGV_HOTSPOT_PASSWORD", "")
-if ssid and (len(ssid.encode()) > 32 or not ssid.isprintable()):
-    sys.exit(f"UGV_HOTSPOT_SSID {ssid!r} is not valid: use up to 32 bytes of printable characters.")
-if password and not (8 <= len(password) <= 63 and all(" " <= char <= "~" for char in password)):
-    sys.exit("UGV_HOTSPOT_PASSWORD is not valid: use 8 to 63 printable ASCII characters.")
-# Empty values keep the defaults of the service, BlueOS (<id>) and blueosap
-settings = {
-    "VERSION": 1,
-    "hotspot_enabled": None,
-    "hotspot_ssid": ssid or None,
-    "hotspot_password": password or None,
-    "smart_hotspot_enabled": None,
-}
-print(json.dumps(settings, indent=4))
-EOF
+config = json.load(sys.stdin)
+config["core"]["environment"] = [*config["core"].get("environment", []), "BLUEOS_DISABLE_SERVICES=wifi"]
+print(json.dumps(config, indent=4))
+'
 }
 
 # The keys age can encrypt for, it takes neither ecdsa nor security keys
@@ -230,12 +229,19 @@ print_passwords() {
 }
 
 customize_image() {
-    local image=$1 mount_dir mapper missing=()
+    local image=$1 mount_dir mapper startup startup_config missing=()
     mount_dir=$(mktemp -d)
     mapper=/dev/mapper/$(sudo kpartx -avs "$image" | sed -E 's/.*(loop[0-9]+)p[0-9]+.*/\1/' | head -1)
 
     sudo mount "${mapper}p1" "$mount_dir"
     first_boot_config | sudo tee "$mount_dir/custom.toml" > /dev/null
+    # No Wi-Fi at all, neither hotspot nor client: the vehicle is reached through ZeroTier over Ethernet
+    printf '\n[all]\ndtoverlay=disable-wifi\n' | sudo tee -a "$mount_dir/config.txt" > /dev/null
+    # The firmware loads disable-wifi-pi5 in its place on the Pi 5, an image without that would keep its Wi-Fi on
+    if ! sudo test -f "$mount_dir/overlays/disable-wifi-pi5.dtbo" \
+        || ! sudo grep -qas disable-wifi-pi5 "$mount_dir/overlays/overlay_map.dtb"; then
+        missing+=("overlays: disable-wifi-pi5 and its overlay_map.dtb entry")
+    fi
     # The board script still exits 0 when it misses the boot partition, only the image tells
     for line in "[pi5]" "dtoverlay=i2c3-pi5,baudrate=400000" "dtoverlay=spi1-3cs"; do
         sudo grep -qxF "$line" "$mount_dir/config.txt" || missing+=("config.txt: $line")
@@ -264,12 +270,14 @@ customize_image() {
         sudo mkdir -p "$mount_dir/root/.config/blueos/beacon"
         beacon_settings | sudo tee "$mount_dir/root/.config/blueos/beacon/settings-4.json" > /dev/null
     fi
-    if [[ -n "${UGV_HOTSPOT_SSID:-}${UGV_HOTSPOT_PASSWORD:-}" ]]; then
-        sudo mkdir -p "$mount_dir/root/.config/blueos/wifi-manager"
-        hotspot_settings | sudo tee "$mount_dir/root/.config/blueos/wifi-manager/settings-1.json" > /dev/null
-    fi
-    if [[ -z "${UGV_HOTSPOT_PASSWORD:-}" ]]; then
-        echo "${GITHUB_ACTIONS:+::warning::}No UGV_HOTSPOT_PASSWORD, the hotspot keeps the public blueosap password"
+    sudo mkdir -p "$mount_dir/root/.config/blueos/wifi-manager"
+    wifi_settings | sudo tee "$mount_dir/root/.config/blueos/wifi-manager/settings-1.json" > /dev/null
+    startup=$mount_dir/root/.config/blueos/bootstrap/startup.json
+    if sudo test -f "$startup"; then
+        startup_config=$(sudo cat "$startup")
+        startup_without_wifi <<< "$startup_config" | sudo tee "$startup" > /dev/null
+    else
+        missing+=("rootfs: /root/.config/blueos/bootstrap/startup.json")
     fi
     # Made at build, so no visitor of the web interface gets to create the operator account first
     sudo install -d -m 700 "$mount_dir/root/.config/blueos/auth"
@@ -384,7 +392,6 @@ if ! [[ "$UGV_OPERATOR_USER" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
     exit 1
 fi
 ssh_keys > /dev/null
-hotspot_settings > /dev/null
 check_password UGV_SSH_PASSWORD
 check_password UGV_OPERATOR_PASSWORD
 # A random password leaves the build only through its log, a log others read needs a key to encrypt it for
